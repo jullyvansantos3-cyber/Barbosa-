@@ -295,7 +295,10 @@ class Matrix {
 
 /** Gera a matriz do QR Code. Retorna { size, isDark(x, y) }. */
 export function makeQR(text, ecc = 'M') {
-  const bytes = utf8Bytes(text);
+  const safeText = (text === null || text === undefined || String(text).trim() === '')
+    ? 'jullyn-br'
+    : String(text);
+  const bytes = utf8Bytes(safeText);
   let level = ecc;
   let ver;
   try { ver = pickVersion(bytes, level); } catch (e) { level = 'L'; ver = pickVersion(bytes, level); }
@@ -305,18 +308,32 @@ export function makeQR(text, ecc = 'M') {
 
 /** Desenha o QR Code num <canvas> (fundo branco + borda silenciosa de 4 módulos). */
 export function drawQR(canvas, text, { scale = 8, border = 4, dark = '#000', light = '#fff' } = {}) {
-  const qr = makeQR(text);
-  const px = (qr.size + border * 2) * scale;
-  canvas.width = px;
-  canvas.height = px;
+  if (!canvas || typeof canvas.getContext !== 'function') return null;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = light;
-  ctx.fillRect(0, 0, px, px);
-  ctx.fillStyle = dark;
-  for (let y = 0; y < qr.size; y++) {
-    for (let x = 0; x < qr.size; x++) {
-      if (qr.isDark(x, y)) ctx.fillRect((x + border) * scale, (y + border) * scale, scale, scale);
+  if (!ctx) return null;
+  try {
+    const qr = makeQR(text);
+    const px = (qr.size + border * 2) * scale;
+    canvas.width = px;
+    canvas.height = px;
+    ctx.fillStyle = light;
+    ctx.fillRect(0, 0, px, px);
+    ctx.fillStyle = dark;
+    for (let y = 0; y < qr.size; y++) {
+      for (let x = 0; x < qr.size; x++) {
+        if (qr.isDark(x, y)) ctx.fillRect((x + border) * scale, (y + border) * scale, scale, scale);
+      }
     }
+    return qr;
+  } catch (err) {
+    canvas.width = 320;
+    canvas.height = 160;
+    ctx.fillStyle = light;
+    ctx.fillRect(0, 0, 320, 160);
+    ctx.fillStyle = '#111';
+    ctx.font = '14px sans-serif';
+    ctx.fillText('QR indisponivel', 16, 40);
+    ctx.fillText(String(err && err.message ? err.message : err).slice(0, 36), 16, 70);
+    return null;
   }
-  return qr;
 }
