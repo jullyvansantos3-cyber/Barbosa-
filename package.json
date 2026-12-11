@@ -1,0 +1,27 @@
+{
+  "name": "jullyn-br",
+  "version": "1.0.0",
+  "description": "Jullyn Br - Player IPTV para Android TV / Google TV (estilo Netflix, navegação por D-Pad)",
+  "private": true,
+  "scripts": {
+    "vendor": "node scripts/copy-vendor.js",
+    "postinstall": "node scripts/copy-vendor.js",
+    "relay": "node server/relay.js",
+    "dev": "npx http-server www -p 8080 -c-1",
+    "android:add": "bash scripts/setup-android.sh",
+    "sync": "npx cap sync android",
+    "open": "npx cap open android",
+    "build:debug": "cd android && ./gradlew assembleDebug",
+    "test": "node tests/parse-test.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.0",
+    "@capacitor/app": "^6.0.0",
+    "@capacitor/core": "^6.1.0",
+    "hls.js": "^1.5.15",
+    "mpegts.js": "^1.7.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.0"
+  }
+}

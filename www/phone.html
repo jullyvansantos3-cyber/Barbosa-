@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Jullyn Br — Enviar lista</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0b0b0f">
+<style>
+  :root { --bg:#0b0b0f; --panel:#17171f; --text:#f4f4f6; --muted:#9a9aa8; --accent:#e50914; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:radial-gradient(circle at 50% -10%, #2a0a10, var(--bg) 55%); color:var(--text);
+    font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; min-height:100vh; padding:20px; }
+  .wrap { max-width: 480px; margin: 0 auto; }
+  .brand { text-align:center; font-size:24px; letter-spacing:.3em; font-weight:300; margin:18px 0 6px; }
+  .brand b { color:var(--accent); font-weight:800; }
+  p.sub { text-align:center; color:var(--muted); margin:0 0 22px; font-size:15px; }
+  .tabs { display:flex; gap:8px; margin-bottom:16px; }
+  .tab { flex:1; padding:12px; border-radius:12px; border:0; background:var(--panel); color:var(--muted); font-size:15px; font-weight:600; }
+  .tab.on { background:#fff; color:#000; }
+  label { display:block; margin:14px 0 6px; font-size:14px; color:#c9c9d3; }
+  input, textarea { width:100%; padding:14px; border-radius:12px; border:2px solid #2d2d3a; background:#101017; color:#fff; font-size:16px; }
+  input:focus, textarea:focus { outline:none; border-color:var(--accent); }
+  textarea { min-height:96px; resize:vertical; }
+  .row { display:flex; gap:8px; }
+  button.send { width:100%; margin-top:22px; padding:16px; border:0; border-radius:12px; background:var(--accent); color:#fff; font-size:18px; font-weight:700; }
+  button.send:disabled { opacity:.5; }
+  button.paste { margin-top:8px; padding:10px 14px; border:0; border-radius:10px; background:var(--panel); color:#fff; font-size:14px; }
+  #msg { margin-top:18px; text-align:center; font-size:16px; min-height:24px; }
+  .ok { color:#5ee08a; } .err { color:#ff7b85; }
+  .hide { display:none; }
+  small { color:var(--muted); display:block; margin-top:6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">JULLYN <b>BR</b></div>
+  <p class="sub">Envie sua lista direto para a TV</p>
+
+  <div class="tabs">
+    <button class="tab on" data-t="m3u" type="button">Link M3U</button>
+    <button class="tab" data-t="xtream" type="button">Xtream Codes</button>
+  </div>
+
+  <form id="f" autocomplete="off">
+    <label for="name">Nome da lista</label>
+    <input id="name" placeholder="Ex.: Minha lista" autocapitalize="sentences">
+
+    <div id="m3u">
+      <label for="url">Link da lista (M3U / M3U8)</label>
+      <textarea id="url" placeholder="http://servidor.com/lista.m3u" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+      <button class="paste" id="paste" type="button">Colar da área de transferência</button>
+    </div>
+
+    <div id="xtream" class="hide">
+      <label for="server">Servidor</label>
+      <input id="server" placeholder="http://servidor.com:8080" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url">
+      <label for="user">Usuário</label>
+      <input id="user" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <label for="pass">Senha</label>
+      <input id="pass" autocapitalize="off" autocorrect="off" spellcheck="false">
+    </div>
+
+    <label for="epg">Guia XMLTV (opcional)</label>
+    <input id="epg" placeholder="http://servidor.com/epg.xml" autocapitalize="off" spellcheck="false" inputmode="url">
+
+    <button class="send" id="send" type="submit">Enviar para a TV</button>
+    <div id="msg"></div>
+  </form>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var type = 'm3u';
+  var tabs = document.querySelectorAll('.tab');
+  tabs.forEach(function (b) {
+    b.addEventListener('click', function () {
+      type = b.dataset.t;
+      tabs.forEach(function (x) { x.classList.toggle('on', x === b); });
+      $('m3u').classList.toggle('hide', type !== 'm3u');
+      $('xtream').classList.toggle('hide', type !== 'xtream');
+    });
+  });
+
+  $('paste').addEventListener('click', function () {
+    if (!navigator.clipboard || !navigator.clipboard.readText) { msg('Seu navegador não permite colar automaticamente. Cole no campo.', 'err'); return; }
+    navigator.clipboard.readText().then(function (t) { $('url').value = (t || '').trim(); }).catch(function () { msg('Permita o acesso à área de transferência ou cole no campo.', 'err'); });
+  });
+
+  function msg(t, cls) { var m = $('msg'); m.textContent = t; m.className = cls || ''; }
+
+  // Descobre para onde enviar: servidor local da TV (/add?k=token) ou relay (/p/CODE -> /api/send/CODE)
+  function endpoint() {
+    var p = location.pathname;
+    var m = /^\/p\/([A-Za-z0-9]+)/.exec(p);
+    if (m) return '/api/send/' + m[1];
+    var k = new URLSearchParams(location.search).get('k') || '';
+    return '/add?k=' + encodeURIComponent(k);
+  }
+
+  $('f').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var data = { type: type, name: $('name').value.trim(), epgUrl: $('epg').value.trim() };
+    if (type === 'm3u') {
+      data.url = $('url').value.trim();
+      if (!data.url) return msg('Informe o link da lista.', 'err');
+    } else {
+      data.server = $('server').value.trim(); data.user = $('user').value.trim(); data.pass = $('pass').value.trim();
+      if (!data.server || !data.user || !data.pass) return msg('Preencha servidor, usuário e senha.', 'err');
+    }
+    $('send').disabled = true; msg('Enviando…');
+    fetch(endpoint(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+      .then(function (r) { if (!r.ok) throw new Error(r.status === 403 ? 'QR Code expirado. Gere outro na TV.' : 'Erro ' + r.status); return r.json(); })
+      .then(function () { msg('✓ Enviado! Confira a TV.', 'ok'); $('send').disabled = false; })
+      .catch(function (err) { msg(err.message || 'Falha ao enviar. A TV está na mesma rede Wi-Fi?', 'err'); $('send').disabled = false; });
+  });
+})();
+</script>
+</body>
+</html>
