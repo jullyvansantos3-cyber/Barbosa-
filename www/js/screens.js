@@ -417,6 +417,7 @@ export async function qrScreen() {
         const url = `http://${info.ip}:${info.port}/?k=${token}`;
         const sub = await P.addListener('listReceived', onData);
         stop = () => { sub.remove(); P.stop().catch(() => {}); };
+        if (canvas) { canvas.style.display = ''; if (canvas.parentElement) canvas.parentElement.style.display = ''; }
         drawQR(canvas, url); urlText.textContent = url; status.textContent = 'Aguardando o celular…';
         return;
       } catch (e) { console.warn('[qr] servidor local falhou', e); }
@@ -428,6 +429,7 @@ export async function qrScreen() {
         const ctl = new AbortController();
         stop = () => ctl.abort();
         const url = `${relay}/p/${code}`;
+        if (canvas) { canvas.style.display = ''; if (canvas.parentElement) canvas.parentElement.style.display = ''; }
         drawQR(canvas, url); urlText.textContent = url; status.textContent = 'Aguardando o celular…';
         while (!ctl.signal.aborted && !done) {
           try {
@@ -439,6 +441,7 @@ export async function qrScreen() {
         return;
       } catch (e) { status.textContent = 'Falha ao contatar o relay: ' + e.message; return; }
     }
+      if (canvas) { canvas.style.display = 'none'; if (canvas.parentElement) canvas.parentElement.style.display = 'none'; }
     status.textContent = 'Servidor local indisponível neste dispositivo. Configure um relay em Configurações → Avançado, ou use a digitação manual.';
   })();
 
