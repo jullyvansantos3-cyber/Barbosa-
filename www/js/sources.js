@@ -11,20 +11,78 @@ export function hash(str) { // FNV-1a — id estável a partir de uma URL
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
+const DEFAULT_HEADERS = {
+  'Accept': '*/*',
+  'Cache-Control': 'no-cache',
+};
+
+function xhrText(url, timeout, signal) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', url, true);
+    xhr.timeout = timeout;
+    xhr.setRequestHeader('Accept', '*/*');
+    const onAbort = () => { try { xhr.abort(); } catch {} reject(new Error('Cancelado')); };
+    if (signal) {
+      if (signal.aborted) return onAbort();
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+    xhr.onload = () => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.responseText || '');
+      else reject(new Error('HTTP ' + xhr.status));
+    };
+    xhr.onerror = () => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      reject(new Error('Falha de rede (XHR)'));
+    };
+    xhr.ontimeout = () => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      reject(new Error('Tempo esgotado'));
+    };
+    xhr.send();
+  });
+}
+
 export async function fetchText(url, { timeout = 120000, signal } = {}) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
-  if (signal) signal.addEventListener('abort', () => ctl.abort());
+  const onParentAbort = () => ctl.abort();
+  if (signal) signal.addEventListener('abort', onParentAbort, { once: true });
+
   try {
-    const res = await fetch(url, { signal: ctl.signal, cache: 'no-store', redirect: 'follow' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    return await res.text();
-  } finally { clearTimeout(timer); }
+    let text = '';
+    try {
+      const res = await fetch(url, {
+        signal: ctl.signal,
+        cache: 'no-store',
+        redirect: 'follow',
+        headers: DEFAULT_HEADERS,
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      text = await res.text();
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      text = await xhrText(url, timeout, signal);
+    }
+
+    if (!text || !text.trim()) {
+      throw new Error('Servidor respondeu, mas sem conteúdo.');
+    }
+    return text;
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onParentAbort);
+  }
 }
 
 export async function fetchJSON(url, opts) {
   const t = await fetchText(url, { timeout: 60000, ...opts });
-  try { return JSON.parse(t); } catch { throw new Error('Resposta inválida do servidor'); }
+  try {
+    return JSON.parse(t.trim());
+  } catch {
+    throw new Error('Resposta inválida do servidor');
+  }
 }
 
 // ---------- Parser M3U / M3U8 ----------
@@ -49,7 +107,7 @@ function guessKind(url, group, name) {
  * Retorna { items, epgUrl }. Episódios (SxxExx) são agrupados em itens do tipo 'series'.
  */
 export async function parseM3U(text, onProgress) {
-  const lines = text.split(/\r?\n/);
+  const lines = (text || '').split(/\r?\n/);
   const items = [];
   const seriesMap = new Map();
   let epgUrl = '';
@@ -77,9 +135,8 @@ export async function parseM3U(text, onProgress) {
     } else if (line.startsWith('#EXTGRP:')) {
       groupOverride = line.slice(8).trim();
     } else if (line.startsWith('#')) {
-      continue; // #EXTVLCOPT etc. — ignorados
+      continue;
     } else {
-      // linha de URL (qualquer esquema/formato é aceito)
       const e = cur || { name: line.split('/').pop() || 'Item', logo: '', group: '', epgId: '' };
       if (!e.group && groupOverride) e.group = groupOverride;
       const group = e.group || 'Sem categoria';
@@ -104,7 +161,7 @@ export async function parseM3U(text, onProgress) {
       }
       cur = null;
     }
-    if (i % 8000 === 0) { onProgress?.(i / lines.length); await tick(); } // não trava a UI
+    if (i % 8000 === 0) { onProgress?.(i / lines.length); await tick(); }
   }
   seriesMap.forEach((s) => s.episodes.sort((a, b) => a.season - b.season || a.ep - b.ep));
   return { items, epgUrl };
@@ -119,7 +176,6 @@ export function normalizeServer(input) {
   return s;
 }
 
-/** Se a URL for do tipo get.php?username=..&password=.., devolve credenciais Xtream (ou null). */
 export function xtreamFromUrl(url) {
   try {
     const u = new URL(url);
@@ -148,7 +204,15 @@ export class Xtream {
   episodeUrl(id, ext) { return `${this.server}/series/${this.user}/${this.pass}/${id}.${ext || 'mp4'}`; }
 
   async catalog(onProgress) {
-    const get = async (a) => { try { const r = await fetchJSON(this.api(a)); return Array.isArray(r) ? r : []; } catch (e) { console.warn('[xtream]', a, e); return []; } };
+    const get = async (a) => {
+      try {
+        const r = await fetchJSON(this.api(a));
+        return Array.isArray(r) ? r : [];
+      } catch (e) {
+        console.warn('[xtream]', a, e);
+        return [];
+      }
+    };
     const catMap = (arr) => Object.fromEntries(arr.map((c) => [String(c.category_id), c.category_name]));
     onProgress?.(0.05);
     const [lc, vc, sc] = await Promise.all([get('get_live_categories'), get('get_vod_categories'), get('get_series_categories')]);
@@ -176,7 +240,6 @@ export class Xtream {
     return { items, epgUrl: this.epgUrl };
   }
 
-  /** Resolve a URL final de um item (Xtream monta a URL na hora → respeita formato escolhido). */
   resolve(item) {
     if (item.url) return item.url;
     if (item.xt === 'live') return this.liveUrl(item.streamId);
@@ -184,7 +247,6 @@ export class Xtream {
     return '';
   }
 
-  /** Temporadas/episódios de uma série Xtream (sob demanda). */
   async seriesInfo(seriesId) {
     const r = await fetchJSON(this.api('get_series_info', `&series_id=${seriesId}`));
     const episodes = [];
